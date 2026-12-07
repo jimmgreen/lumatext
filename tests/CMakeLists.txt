@@ -91,6 +91,19 @@ if(TARGET lumatext_static)
   target_compile_options(lumatext_rasterizer_bounds_test PRIVATE
     $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
   add_test(NAME rasterizer_bounds COMMAND lumatext_rasterizer_bounds_test)
+
+  add_executable(lumatext_a8_mask_upload_test a8_mask_upload_test.cpp)
+  target_include_directories(lumatext_a8_mask_upload_test PRIVATE
+    ${CMAKE_SOURCE_DIR}/src
+    "${harfbuzz_SOURCE_DIR}/src"
+    "${freetype_SOURCE_DIR}/include")
+  target_link_libraries(lumatext_a8_mask_upload_test PRIVATE
+    lumatext_static d2d1 d3d11 ole32)
+  target_compile_definitions(lumatext_a8_mask_upload_test PRIVATE
+    NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE HB_STATIC)
+  target_compile_options(lumatext_a8_mask_upload_test PRIVATE
+    $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
+  add_test(NAME a8_mask_upload COMMAND lumatext_a8_mask_upload_test)
 endif()
 
 lumatext_stage_runtime_dependencies(lumatext_abi_test)

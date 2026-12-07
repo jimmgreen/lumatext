@@ -160,6 +160,31 @@ struct CachedGlyph {
   std::list<GlyphKey>::iterator lru_position;
 };
 
+// Row pitch of an A8 mask upload. Some D3D11 drivers copy a texture's initial
+// data in whole four-byte words (AMD's amdxx64.dll 32.0.21030.2001 does), so a
+// row that is not a multiple of four bytes is read up to three bytes past its
+// end.
+constexpr uint32_t a8_upload_pitch(uint32_t width) noexcept {
+  return (width + 3u) & ~3u;
+}
+
+struct A8Upload {
+  const uint8_t* rows = nullptr;
+  uint32_t pitch = 0;
+};
+
+// Tightly packed coverage (one byte per pixel, pitch == width) as rows such a
+// driver can read to the end of their last word: `pixels` itself when the width
+// is a multiple of four, otherwise a padded copy held in `storage`. The rows
+// are null when the width is too large to pad.
+A8Upload stage_a8_upload(const uint8_t* pixels, uint32_t width, uint32_t height,
+                         std::vector<uint8_t>& storage);
+
+// Uploads tightly packed coverage as an A8 opacity mask.
+HRESULT create_a8_mask(ID2D1RenderTarget* target, const uint8_t* pixels,
+                       uint32_t width, uint32_t height, float dpi_x, float dpi_y,
+                       ID2D1Bitmap** mask) noexcept;
+
 class FontBridge {
  public:
   lt_result get_blob(IDWriteFontFace* face, std::shared_ptr<const FontBlob>& out);

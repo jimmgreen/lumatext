@@ -220,12 +220,9 @@ class LayoutRenderer final : public IDWriteTextRenderer {
     if (cached != frame_->renderer->a8_bitmap_cache.end()) {
       mask = cached->second;
     } else {
-      const D2D1_BITMAP_PROPERTIES properties = D2D1::BitmapProperties(
-          D2D1::PixelFormat(DXGI_FORMAT_A8_UNORM, D2D1_ALPHA_MODE_STRAIGHT),
-          frame_->dpi_x, frame_->dpi_y);
-      HRESULT hr = frame_->renderer->d2d_target->CreateBitmap(
-          D2D1::SizeU(bitmap.width, bitmap.height), bitmap.pixels.data(), bitmap.width,
-          properties, &mask);
+      HRESULT hr = lt::create_a8_mask(
+          frame_->renderer->d2d_target.Get(), bitmap.pixels.data(), bitmap.width,
+          bitmap.height, frame_->dpi_x, frame_->dpi_y, &mask);
       if (FAILED(hr)) return;
       if (frame_->renderer->a8_bitmap_cache.size() >= 512) {
         const auto victim = frame_->renderer->a8_bitmap_cache.begin();
@@ -249,6 +246,41 @@ class LayoutRenderer final : public IDWriteTextRenderer {
 };
 
 }  // namespace
+
+lt::A8Upload lt::stage_a8_upload(const uint8_t* pixels, uint32_t width, uint32_t height,
+                                 std::vector<uint8_t>& storage) {
+  const uint32_t pitch = a8_upload_pitch(width);
+  if (pitch < width) return {};
+  if (pitch == width) return {pixels, pitch};
+  // Uploaded in place, the bytes a word-copying driver reads after the last
+  // row lie past the end of the coverage. When the coverage ends flush with a
+  // committed page, as a heap block can, that read faults inside the driver.
+  storage.assign(static_cast<size_t>(pitch) * height, 0);
+  for (uint32_t row = 0; row < height; ++row) {
+    std::copy_n(pixels + static_cast<size_t>(row) * width, width,
+                storage.data() + static_cast<size_t>(row) * pitch);
+  }
+  return {storage.data(), pitch};
+}
+
+HRESULT lt::create_a8_mask(ID2D1RenderTarget* target, const uint8_t* pixels,
+                           uint32_t width, uint32_t height, float dpi_x, float dpi_y,
+                           ID2D1Bitmap** mask) noexcept {
+  if (!target || !pixels || !mask || width == 0 || height == 0) return E_INVALIDARG;
+  const D2D1_BITMAP_PROPERTIES properties = D2D1::BitmapProperties(
+      D2D1::PixelFormat(DXGI_FORMAT_A8_UNORM, D2D1_ALPHA_MODE_STRAIGHT), dpi_x, dpi_y);
+  try {
+    std::vector<uint8_t> storage;
+    const A8Upload upload = stage_a8_upload(pixels, width, height, storage);
+    if (!upload.rows) return E_INVALIDARG;
+    return target->CreateBitmap(D2D1::SizeU(width, height), upload.rows, upload.pitch,
+                                properties, mask);
+  } catch (const std::bad_alloc&) {
+    return E_OUTOFMEMORY;
+  } catch (...) {
+    return E_FAIL;
+  }
+}
 
 lt_result lt_draw_layout_d2d(lt_frame* frame, IDWriteTextLayout* layout,
                              const lt_draw_text_desc& desc) noexcept {
